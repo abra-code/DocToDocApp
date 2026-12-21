@@ -134,7 +134,7 @@ check_status "the selection handler succeeded" 0
 
 check "remove is live"     "1" "$(ui_enabled "$REMOVE_BUTTON_ID")"
 check "reveal is live"     "1" "$(ui_enabled "$REVEAL_BUTTON_ID")"
-check "quick look is live" "1" "$(ui_enabled "$QUICKLOOK_BUTTON_ID")"
+if quick_look_here; then check "quick look is live" "1" "$(ui_enabled "$QUICKLOOK_BUTTON_ID")"; fi
 check "the info pane names the file"   "yes" "$(contains "$(info_text)" "article.md")"
 check "reports its size"               "yes" "$(contains "$(info_text)" "Size:")"
 check "what kind of file it is"        "yes" "$(contains "$(info_text)" "Type:")"
@@ -147,7 +147,7 @@ clear_selection
 omc_run doctodoc.files.selection.changed
 check "remove is dead"     "0" "$(ui_enabled "$REMOVE_BUTTON_ID")"
 check "reveal is dead"     "0" "$(ui_enabled "$REVEAL_BUTTON_ID")"
-check "quick look is dead" "0" "$(ui_enabled "$QUICKLOOK_BUTTON_ID")"
+if quick_look_here; then check "quick look is dead" "0" "$(ui_enabled "$QUICKLOOK_BUTTON_ID")"; fi
 check "and the info pane was cleared" "" "$(info_text)"
 
 # --------------------------------------------------------------------------

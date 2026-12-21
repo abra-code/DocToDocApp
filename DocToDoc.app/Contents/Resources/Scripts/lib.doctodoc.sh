@@ -18,6 +18,15 @@ next_cmd="$OMC_OMC_SUPPORT_PATH/omc_next_command"
 pasteboard_tool="$OMC_OMC_SUPPORT_PATH/pasteboard"
 window_uuid="$OMC_ACTIONUI_WINDOW_UUID"
 
+# macOS or Linux. Handlers run under bash on both systems, which sets OSTYPE.
+# The Quick Look button is Apple-only ("type:apple" in DocToDoc.json: ActionUI
+# has no Quick Look view on Linux), so nothing writes to it there, and file
+# details come from GNU stat instead of BSD stat.
+case "${OSTYPE:-}" in
+    darwin*) doctodoc_system=macos ;;
+    *) doctodoc_system=linux ;;
+esac
+
 # Private pasteboard key: hand a selection from the Open... panel to a window
 # that does not exist yet, so its init script can pick it up.
 OPEN_PATHS_PB_KEY="DOCTODOC_OPEN_PATHS"
@@ -465,6 +474,20 @@ $filename"
     _lib_log "--- add_files_to_table done ---"
 }
 
+# One of a file's times from GNU stat (Linux), written the way BSD stat's %Sm
+# writes it on macOS ("Dec 21 04:44:00 2026"), or nothing when the file system
+# does not record it: %W (creation) is 0 or "-" then.
+# Arguments: stat format (%W or %Y), file_path
+gnu_stat_date() {
+    local seconds
+    seconds="$(/usr/bin/stat -c "$1" "$2" 2>/dev/null)"
+    case "$seconds" in
+        ''|0|*[!0-9]*) return 0 ;;
+    esac
+    /usr/bin/date -d "@$seconds" '+%b %e %H:%M:%S %Y' 2>/dev/null
+    return 0
+}
+
 # Bring the selection-dependent controls in line with a file path, or with
 # nothing selected when the path is empty.
 # Arguments: file_path (may be empty)
@@ -475,19 +498,31 @@ apply_file_selection() {
     if [ -z "$selected_path" ]; then
         "$dialog_tool" "$window_uuid" ${REMOVE_BUTTON_ID} omc_disable
         "$dialog_tool" "$window_uuid" ${REVEAL_BUTTON_ID} omc_disable
-        "$dialog_tool" "$window_uuid" ${QUICKLOOK_BUTTON_ID} omc_disable
+        if [ "$doctodoc_system" = "macos" ]; then
+            "$dialog_tool" "$window_uuid" ${QUICKLOOK_BUTTON_ID} omc_disable
+        fi
         "$dialog_tool" "$window_uuid" ${FILE_INFO_VIEW_ID} ""
         return
     fi
 
     "$dialog_tool" "$window_uuid" ${REMOVE_BUTTON_ID} omc_enable
     "$dialog_tool" "$window_uuid" ${REVEAL_BUTTON_ID} omc_enable
-    "$dialog_tool" "$window_uuid" ${QUICKLOOK_BUTTON_ID} omc_enable
+    if [ "$doctodoc_system" = "macos" ]; then
+        "$dialog_tool" "$window_uuid" ${QUICKLOOK_BUTTON_ID} omc_enable
+    fi
 
     local file_info="File: $selected_path"
 
     if [ -e "$selected_path" ]; then
-        file_size="$(/usr/bin/stat -f "%z" "$selected_path" 2>/dev/null)"
+        if [ "$doctodoc_system" = "macos" ]; then
+            file_size="$(/usr/bin/stat -f "%z" "$selected_path" 2>/dev/null)"
+            created="$(/usr/bin/stat -f "%SB" "$selected_path" 2>/dev/null)"
+            modified="$(/usr/bin/stat -f "%Sm" "$selected_path" 2>/dev/null)"
+        else
+            file_size="$(/usr/bin/stat -c "%s" "$selected_path" 2>/dev/null)"
+            created="$(gnu_stat_date "%W" "$selected_path")"
+            modified="$(gnu_stat_date "%Y" "$selected_path")"
+        fi
         if [ -n "$file_size" ]; then
             if [ "$file_size" -gt 1048576 ]; then
                 size_display="$((file_size / 1048576)) MB"
@@ -506,14 +541,17 @@ apply_file_selection() {
   Type: ${file_type}"
         fi
 
-        created="$(/usr/bin/stat -f "%SB" "$selected_path" 2>/dev/null)"
-        modified="$(/usr/bin/stat -f "%Sm" "$selected_path" 2>/dev/null)"
-
         if [ -n "$created" ] || [ -n "$modified" ]; then
             file_info="${file_info}
-
-  Created: ${created}
+"
+            if [ -n "$created" ]; then
+                file_info="${file_info}
+  Created: ${created}"
+            fi
+            if [ -n "$modified" ]; then
+                file_info="${file_info}
   Modified: ${modified}"
+            fi
         fi
     fi
 

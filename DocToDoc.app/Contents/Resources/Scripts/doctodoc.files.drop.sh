@@ -14,7 +14,7 @@ if [ -z "$OMC_ACTIONUI_TRIGGER_CONTEXT" ]; then
     exit 0
 fi
 
-tmp_json="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/doctodoc.drop.XXXXXX.json")"
+tmp_json="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/doctodoc.drop.XXXXXX")"
 printf '%s' "$OMC_ACTIONUI_TRIGGER_CONTEXT" > "$tmp_json"
 
 dropped_paths="$("$plister" iterate "$tmp_json" /items get value /)"

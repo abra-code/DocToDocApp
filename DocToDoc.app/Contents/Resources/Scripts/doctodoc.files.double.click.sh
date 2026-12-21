@@ -6,5 +6,5 @@ selected_path="$OMC_ACTIONUI_TABLE_10_COLUMN_2_VALUE"
 
 if [ -n "$selected_path" ] && [ -e "$selected_path" ]; then
     # Open the file with the default application
-    /usr/bin/open "$selected_path"
+    "$OMC_OMC_SUPPORT_PATH/open" "$selected_path"
 fi

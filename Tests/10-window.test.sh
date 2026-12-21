@@ -93,7 +93,7 @@ check "and by path"    "$(fixture article.md)" "$(file_list)"
 check "the first row is selected"    "0" "$(ui_selection "$TABLE_ID")"
 check "the row's buttons came alive" "1" "$(ui_enabled "$REMOVE_BUTTON_ID")"
 check "reveal too"                   "1" "$(ui_enabled "$REVEAL_BUTTON_ID")"
-check "quick look too"               "1" "$(ui_enabled "$QUICKLOOK_BUTTON_ID")"
+if quick_look_here; then check "quick look too" "1" "$(ui_enabled "$QUICKLOOK_BUTTON_ID")"; fi
 check "the info pane describes the document" "yes" \
     "$(contains "$(info_text)" "article.md")"
 check "and no longer shows the empty-state hint" "no" \
