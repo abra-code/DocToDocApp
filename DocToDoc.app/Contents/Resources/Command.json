@@ -10,7 +10,7 @@
         "PROCESSING_MODE": "proc_together",
         "SORT_METHOD": "sort_by_name"
       },
-      "REQUIRED_OMC_VERSION": "5.1",
+      "REQUIRED_OMC_VERSION": "6.0",
       "REQUIRED_MAC_OS_MIN_VERSION": "14.6"
     },
     {
