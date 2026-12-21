@@ -55,7 +55,7 @@ env:
   APPLETBUILDER_SHA256_AARCH64: 'c5fbc8019a7110ba5e258a88d98f56d25d90658b08e3fb148cea1c21fb57eeb0'
   # The pandoc DocToDoc bundles, and the SHA-256 of its Linux archives (pandoc-<version>-linux-<amd64 or
   # arm64>.tar.gz, as the release's asset digests give them), pinned the same way. Keep the version the
-  # one the macOS build bundles (update_pandoc.sh).
+  # one the macOS build bundles (Distribution/update_pandoc.sh).
   PANDOC_VERSION: '3.15'
   PANDOC_SHA256_X86_64: 'b1b952cf00581713d9141f571b1855bc40fc766061ea97e51bba6f48efa0ddac'
   PANDOC_SHA256_AARCH64: '715e5137b7594c243c4f5462ebae6d62d9d3f5bfa826f4ae833ade5e40a07052'

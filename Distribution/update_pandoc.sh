@@ -5,7 +5,9 @@
 # DocToDoc ships separate per-arch builds - never a universal binary - so this script
 # always installs a single-arch pandoc and takes --arch to say which one. Upstream
 # publishes ready-made arm64 and x86_64 macOS zips, so nothing has to be lipo'd or
-# thinned afterwards; ./thin_distribution.sh has no work to do on Contents/Helpers.
+# thinned afterwards. make-mac-release.sh runs it with --no-sign to put each
+# architecture's pandoc in that architecture's release copy, which AppletBuilder then
+# builds and signs.
 
 set -uo pipefail
 
@@ -33,7 +35,8 @@ fi
 VERSION="auto"
 ARCH="auto"
 SIGNING_IDENTITY="-"
-APP_BUNDLE=""   # empty = resolve from SCRIPT_DIR; --app=PATH overrides
+SIGN="yes"      # --no-sign: the caller builds and signs the bundle afterwards
+APP_BUNDLE=""   # empty = resolve from REPO_ROOT; --app=PATH overrides
 
 PREFERRED_APP_NAME="DocToDoc.app"
 
@@ -50,8 +53,10 @@ COPYRIGHT_STATUS=""   # "ok", "unchanged", "download-failed"
 VERIFY_STATUS=""      # "ok", "arch-only"
 
 SCRIPT_DIR="$(cd "$(/usr/bin/dirname "$0")" >/dev/null 2>&1 && pwd)"
+# The repository: this script is in its Distribution folder.
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." >/dev/null 2>&1 && pwd)"
 
-# Every failure message goes to stderr so that `./update_pandoc.sh > build.log` still
+# Every failure message goes to stderr so that `Distribution/update_pandoc.sh > build.log` still
 # shows what went wrong. Advisory notices that do not abort the run use this too - a
 # warning nobody sees is not a warning.
 err() {
@@ -60,29 +65,29 @@ err() {
 
 # Picks the bundle to update, in priority order:
 #   1. --app=PATH, if the caller named one
-#   2. $SCRIPT_DIR/$PREFERRED_APP_NAME, if present
-#   3. the sole *.app in SCRIPT_DIR
+#   2. $REPO_ROOT/$PREFERRED_APP_NAME, if present
+#   3. the sole *.app in REPO_ROOT
 # More than one candidate with no preferred name and no --app is an error rather than
 # a coin flip on glob order.
 resolve_app_bundle() {
     if [ -n "$APP_BUNDLE" ]; then
         APP_BUNDLE="${APP_BUNDLE%/}"
         [ -d "$APP_BUNDLE" ] || { err "--app bundle not found: $APP_BUNDLE"; exit 1; }
-    elif [ -d "$SCRIPT_DIR/$PREFERRED_APP_NAME" ]; then
-        APP_BUNDLE="$SCRIPT_DIR/$PREFERRED_APP_NAME"
+    elif [ -d "$REPO_ROOT/$PREFERRED_APP_NAME" ]; then
+        APP_BUNDLE="$REPO_ROOT/$PREFERRED_APP_NAME"
     else
         local candidates=()
         local _candidate
-        for _candidate in "$SCRIPT_DIR"/*.app; do
+        for _candidate in "$REPO_ROOT"/*.app; do
             [ -d "$_candidate" ] || continue
             candidates+=("$_candidate")
         done
 
         case "${#candidates[@]}" in
-            0) err "No .app bundle found in $SCRIPT_DIR"; exit 1 ;;
+            0) err "No .app bundle found in $REPO_ROOT"; exit 1 ;;
             1) APP_BUNDLE="${candidates[0]}" ;;
             *)
-                err "Multiple .app bundles in $SCRIPT_DIR and no $PREFERRED_APP_NAME to pin to:"
+                err "Multiple .app bundles in $REPO_ROOT and no $PREFERRED_APP_NAME to pin to:"
                 for _candidate in "${candidates[@]}"; do
                     echo "  $(/usr/bin/basename "$_candidate")" >&2
                 done
@@ -108,16 +113,22 @@ Usage: $0 [OPTIONS]
 
 Downloads the specified (or latest) pandoc macOS release and installs the binary
 into <AppName>.app/Contents/Helpers/pandoc, refreshes the bundled pandoc
-COPYRIGHT file, then codesigns the app.
+COPYRIGHT file, then rebuilds and signs the app with AppletBuilder
+(appletbuilder build).
 
-Target bundle: $PREFERRED_APP_NAME in the directory containing this script, if
+Target bundle: $PREFERRED_APP_NAME in the repository (the folder above Distribution), if
 present; otherwise the sole *.app there.
+
+AppletBuilder: \$APPLETBUILDER (the app or its appletbuilder tool), else
+../OMC/Distribution/AppletBuilder.app beside this repository, else
+/Applications/AppletBuilder.app.
 
 Options:
   --version=VERSION   pandoc release to install (e.g. 3.10.2, default: auto-detect latest)
   --arch=ARCH         Architecture: arm64 or x86_64 (default: auto-detect from host)
-  --identity=CERT     Signing identity for codesign (default: - for ad-hoc)
-  --app=PATH          App bundle to update (default: $PREFERRED_APP_NAME beside this script)
+  --identity=CERT     Signing identity (default: - for ad-hoc)
+  --no-sign           Install pandoc only; the caller builds and signs the app
+  --app=PATH          App bundle to update (default: $PREFERRED_APP_NAME in the repository)
   --help              Show this help message
 
 Exit status:
@@ -129,10 +140,10 @@ Exit status:
      license file is missing or left over from a different release
 
 Examples:
-  ./update_pandoc.sh
-  ./update_pandoc.sh --version=3.10.2 --arch=arm64
-  ./update_pandoc.sh --arch=x86_64
-  ./update_pandoc.sh --app=/path/to/DocToDoc.app --identity="Developer ID Application: Me (TEAMID)"
+  Distribution/update_pandoc.sh
+  Distribution/update_pandoc.sh --version=3.10.2 --arch=arm64
+  Distribution/update_pandoc.sh --arch=x86_64
+  Distribution/update_pandoc.sh --app=/path/to/DocToDoc.app --identity="Developer ID Application: Me (TEAMID)"
 EOF
 }
 
@@ -158,6 +169,7 @@ while [ $# -gt 0 ]; do
         --arch) shift; ARCH="${1:-}"; require_value --arch "$ARCH" ;;
         --identity=*) SIGNING_IDENTITY="${1#*=}"; require_value --identity "$SIGNING_IDENTITY" ;;
         --identity) shift; SIGNING_IDENTITY="${1:-}"; require_value --identity "$SIGNING_IDENTITY" ;;
+        --no-sign) SIGN="no" ;;
         --app=*) APP_BUNDLE="${1#*=}"; require_value --app "$APP_BUNDLE" ;;
         --app) shift; APP_BUNDLE="${1:-}"; require_value --app "$APP_BUNDLE" ;;
         # Exit non-zero: a mistyped flag that printed help and reported success would
@@ -182,8 +194,8 @@ COPYRIGHT_FILE="$RESOURCES_DIR/PANDOC-COPYRIGHT.txt"
 #
 # The staged binary is swept too: cp preserves the source's executable bit, so a
 # signal landing between the cp and the mv would leave an executable pandoc.new in
-# Contents/Helpers, and codesign_applet.sh signs and seals every executable file it
-# finds under the bundle. That would ship a duplicate 190 MB binary.
+# Contents/Helpers, and AppletBuilder's signer signs and seals every executable file
+# it finds under the bundle. That would ship a duplicate 190 MB binary.
 cleanup_work_dir() {
     /bin/rm -f "$PANDOC_BIN.new" "$COPYRIGHT_FILE.new"
     [ -n "$WORK_DIR" ] && [ -d "$WORK_DIR" ] || return 0
@@ -487,50 +499,50 @@ update_copyright() {
     echo
 }
 
+# Rebuilds and signs the bundle with AppletBuilder: the same validation, engine refresh
+# and signing (entitlements, hardened runtime for a Developer ID) as its Build button.
+# Found at $APPLETBUILDER (the app or its appletbuilder tool), else beside this
+# repository in ../OMC/Distribution, else in /Applications.
 codesign_app() {
-    echo "==== Codesigning app bundle ===="
+    echo "==== Building and signing with AppletBuilder ===="
     echo
 
-    local codesign_script="$SCRIPT_DIR/codesign_applet.sh"
-    if [ ! -f "$codesign_script" ]; then
-        err "codesign_applet.sh not found at $codesign_script"
+    local tool=""
+    local candidate
+    for candidate in "${APPLETBUILDER:-}" "$REPO_ROOT/../OMC/Distribution/AppletBuilder.app" /Applications/AppletBuilder.app; do
+        [ -n "$candidate" ] || continue
+        if [ -d "$candidate" ] && [ -x "$candidate/Contents/Resources/Agents/appletbuilder" ]; then
+            tool="$candidate/Contents/Resources/Agents/appletbuilder"
+            break
+        fi
+        if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+            tool="$candidate"
+            break
+        fi
+        # A mistyped APPLETBUILDER must not quietly sign with another AppletBuilder.
+        if [ "$candidate" = "${APPLETBUILDER:-}" ]; then
+            err "APPLETBUILDER is neither AppletBuilder.app nor its appletbuilder tool: $candidate"
+            exit 1
+        fi
+    done
+    if [ -z "$tool" ]; then
+        err "AppletBuilder.app not found: set APPLETBUILDER, or put it in ../OMC/Distribution or /Applications"
         exit 1
     fi
 
-    # codesign_applet.sh discovers entitlements in precedence order: the target
-    # bundle's own sibling OMCApplet.entitlements, then the first *.entitlements of
-    # any name beside the target, then this script's own directory. Only the middle
-    # rung is a hazard - for an --app target elsewhere it hands the signature an
-    # unrelated neighbor's file. So pin this repo's file only when the target has no
-    # OMCApplet.entitlements of its own, which leaves a target applet's own
-    # entitlements winning and makes this a no-op for the default run. (Ad-hoc
-    # signing clears entitlements outright; this matters once a real Developer ID is
-    # passed.) The grep is a capability probe: these scripts get copied between applet
-    # repos and older copies take the unknown flag as the bundle path.
-    # Canonicalize first: codesign_applet.sh runs the bundle path through realpath
-    # before taking its dirname, so probing the raw path would look at a different
-    # directory whenever the last component is a symlink - and then pin over the
-    # target's real sibling file, which is the exact outcome this branch avoids.
-    local resolved
-    resolved=$(/bin/realpath "$APP_BUNDLE" 2>/dev/null) || resolved=""
-    [ -n "$resolved" ] || resolved="$APP_BUNDLE"
-    local app_dir
-    app_dir="$(/usr/bin/dirname "$resolved")"
-    local entitlements="$SCRIPT_DIR/OMCApplet.entitlements"
+    # Ad-hoc ("-") is build's default, and it refuses "-" as the value of --identity.
+    # Validation warnings leave the status at 0; anything else is a failed build (2 is
+    # a usage error or a path that is not an applet).
     local result
-    # The capability grep is anchored to the parser's case label, not to any mention:
-    # usage text and comments name the flag too, and matching those would claim a
-    # capability a copy documents but does not implement.
-    if [ ! -f "$app_dir/OMCApplet.entitlements" ] && [ -f "$entitlements" ] \
-        && /usr/bin/grep -qE -- '^[[:space:]]*--no-entitlements-search\)' "$codesign_script"; then
-        "$codesign_script" --no-entitlements-search "$APP_BUNDLE" "$SIGNING_IDENTITY" "$entitlements"
+    if [ "$SIGNING_IDENTITY" = "-" ]; then
+        "$tool" build "$APP_BUNDLE"
         result=$?
     else
-        "$codesign_script" "$APP_BUNDLE" "$SIGNING_IDENTITY"
+        "$tool" build "$APP_BUNDLE" --identity "$SIGNING_IDENTITY"
         result=$?
     fi
     if [ "$result" != 0 ]; then
-        err "Codesigning failed (exit $result)"
+        err "appletbuilder build failed (exit $result)"
         exit 1
     fi
     echo
@@ -604,7 +616,7 @@ verify_install() {
 # 3.10.2) is deliberately accepted: upstream's patch component moves often and the
 # README is written at major.minor granularity.
 check_readme_version() {
-    local readme="$SCRIPT_DIR/README.md"
+    local readme="$REPO_ROOT/README.md"
     [ -f "$readme" ] || return 0
 
     # Take the numeric field rather than stripping the word: the grep is
@@ -650,7 +662,12 @@ main() {
     download_release
     extract_and_install
     update_copyright
-    codesign_app
+    if [ "$SIGN" = "yes" ]; then
+        codesign_app
+    else
+        echo "==== Not signed (--no-sign): the caller builds and signs the app ===="
+        echo
+    fi
     verify_install
     print_summary
 
