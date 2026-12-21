@@ -2,11 +2,11 @@
 
 ![DocToDoc Icon](Icon/DocToDoc-Default-256x256@1x.png)
 
-A native macOS applet for batch conversion of documents using [pandoc](https://pandoc.org) — a universal document converter.  
+A native macOS and Linux applet for batch conversion of documents using [pandoc](https://pandoc.org) - a universal document converter.  
 Bundles pandoc binary so no separate installation is required.
 
-Built with **OMC 5.0** engine — [github.com/abra-code/OMC](https://github.com/abra-code/OMC/)  
-UI rendered by **ActionUI** — [github.com/abra-code/ActionUI](https://github.com/abra-code/ActionUI/)
+Built with **Command Workshop 6** engine - [github.com/abra-code/OMC](https://github.com/abra-code/OMC/)  
+UI rendered by **ActionUI** - [github.com/abra-code/ActionUI](https://github.com/abra-code/ActionUI/)
 
 ## Features
 
@@ -25,8 +25,14 @@ md, markdown, rst, tex, latex, html, htm, docx, odt, epub, txt, org, adoc, ascii
 
 ## Requirements
 
-- **macOS 14.6+**
-- Separate builds for Apple Silicon (arm64) and Intel (x86_64)
+- **macOS 14.6+**: separate builds for Apple Silicon (arm64) and Intel (x86_64)
+- **Linux**: Debian 13, Ubuntu 26.04, Fedora 45 or newer, with GNOME 48 (GTK 4.18, libadwaita 1.7) or newer; x86_64 and aarch64
+
+## Installing on Linux
+
+Download `DocToDoc-<version>-linux-<arch>.tar.gz` from the release, unpack it and run `./install.sh`. It installs the Command Workshop engine packages when they are missing (with apt or dnf; `sudo` asks for your password once), copies DocToDoc.app to `~/Applications` and adds it to the app list.
+
+On Linux there is no Quick Look preview, and the folder button shows the selected file in the file manager instead of Finder.
 
 ## Usage
 
