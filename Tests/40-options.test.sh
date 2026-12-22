@@ -45,6 +45,10 @@ omc_fire doctodoc.format.changed "$FORMAT_PICKER_ID" html
 check "html offers its own flavors" "false" "$(ui_prop "$FLAVOR_PICKER_ID" hidden)"
 check "html 5 among them" "yes" "$(contains "$(ui_prop "$FLAVOR_PICKER_ID" options)" '"tag": "html5"')"
 
+omc_fire doctodoc.format.changed "$FORMAT_PICKER_ID" odt
+check "OpenDocument offers its flavors" "false" "$(ui_prop "$FLAVOR_PICKER_ID" hidden)"
+check "flat ODT among them" "yes" "$(contains "$(ui_prop "$FLAVOR_PICKER_ID" options)" '"tag": "fodt"')"
+
 # docx has one form only, so the picker must go away rather than sit there empty
 # showing the previous format's flavors.
 omc_fire doctodoc.format.changed "$FORMAT_PICKER_ID" docx
@@ -98,6 +102,13 @@ check "a flavor overrides the main format" "gfm" \
     "$(doctodoc_call resolve_output_format markdown gfm)"
 check "and with no flavor the main format stands" "markdown" \
     "$(doctodoc_call resolve_output_format markdown "")"
+# The flavor picker keeps its value when the main format changes: flat ODT chosen
+# under OpenDocument is still there after switching to HTML, and must not make an
+# HTML conversion write a .fodt file.
+check "a flavor left over from another format is ignored" "html" \
+    "$(doctodoc_call resolve_output_format html fodt)"
+check "and so is any flavor for a format that has none" "docx" \
+    "$(doctodoc_call resolve_output_format docx gfm)"
 
 load_documents "$article"
 omc_control "$FORMAT_PICKER_ID" markdown
@@ -160,6 +171,32 @@ check "strict markdown has no fences to keep" "0" \
     "$(count_matches '```' "$destination/fenced.md")"
 check "but the code survived, indented" "yes" \
     "$([ "$(count_matches 'echo hello' "$destination/fenced.md")" -ge 1 ] && echo yes || echo no)"
+
+# --------------------------------------------------------------------------
+section "flat ODT is one whole document, and it reads back"
+# --------------------------------------------------------------------------
+# The flat file must be a complete office:document, not the bare content part
+# that pandoc's opendocument writer gives, and DocToDoc must accept it as input.
+load_documents "$article"
+omc_control "$FORMAT_PICKER_ID" odt
+omc_control "$FLAVOR_PICKER_ID" fodt
+destination="$(new_destination)"
+omc_dialog_answer choose_folder "$destination"
+run_with_list doctodoc.start.batch
+check "the file has the fodt extension" "yes" \
+    "$([ -s "$destination/article.fodt" ] && echo yes || echo no)"
+check "it is a whole document" "yes" \
+    "$([ "$(count_matches '<office:document ' "$destination/article.fodt")" -ge 1 ] && echo yes || echo no)"
+
+flat="$destination/article.fodt"
+load_documents "$flat"
+omc_control "$FORMAT_PICKER_ID" plain
+omc_control "$FLAVOR_PICKER_ID" ""
+destination="$(new_destination)"
+omc_dialog_answer choose_folder "$destination"
+run_with_list doctodoc.start.batch
+check "the flat file converts back to text" "yes" \
+    "$([ "$(count_matches 'MARKER-MD' "$destination/article.txt")" -ge 1 ] && echo yes || echo no)"
 
 # --------------------------------------------------------------------------
 section "cumulative: the last section's window writes were all declared"

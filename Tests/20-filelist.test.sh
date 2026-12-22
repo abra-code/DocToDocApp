@@ -32,6 +32,9 @@ check "a file with no extension is refused" "no" \
     "$(doctodoc_call is_supported_input_file "README" && echo yes || echo no)"
 check "and the check ignores case" "yes" \
     "$(doctodoc_call is_supported_input_file "ARTICLE.MD" && echo yes || echo no)"
+# pandoc reads flat OpenDocument since 3.12.1; it has an extension of its own.
+check "a flat OpenDocument file is accepted" "yes" \
+    "$(doctodoc_call is_supported_input_file "letter.fodt" && echo yes || echo no)"
 
 # --------------------------------------------------------------------------
 section "the add panel puts chosen documents in the list"

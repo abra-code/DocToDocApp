@@ -63,6 +63,7 @@ input_format_extensions() {
         docx)                    echo "docx" ;;
         epub)                    echo "epub" ;;
         fb2)                     echo "fb2" ;;
+        fodt)                    echo "fodt" ;;
         html)                    echo "html htm" ;;
         ipynb)                   echo "ipynb" ;;
         json)                    echo "json" ;;
@@ -202,10 +203,11 @@ $shown"
 # Formats to exclude from the output picker
 # pdf/beamer: require LaTeX or other PDF engine
 # native/json/csljson: pandoc internal representations
-# flavor variants handled by flavor picker: markdown_*, commonmark*, gfm, html4/5, asciidoctor, docbook5, epub2/3, wiki variants
+# flavor variants handled by flavor picker: markdown_*, commonmark*, gfm, html4/5, asciidoctor, docbook5, epub2/3, fodt, wiki variants
+# opendocument: only the content.xml part of an ODT package, which no application opens; fodt is the whole document in one file
 # bbcode variants: too niche for general use
 # highly technical: jats_*, context, ms, tei, texinfo, vimdoc, chunkedhtml, icml, haddock, muse, fb2
-EXCLUDED_OUTPUT_FORMATS="pdf beamer asciidoc_legacy markdown_github markdown_mmd markdown_phpextra markdown_strict markua commonmark commonmark_x gfm html4 html5 asciidoctor docbook4 docbook5 epub2 epub3 dokuwiki xwiki zimwiki jira bbcode_fluxbb bbcode_hubzilla bbcode_phpbb bbcode_steam bbcode_xenforo native json csljson jats_archiving jats_articleauthoring jats_publishing context ms tei texinfo vimdoc chunkedhtml icml haddock muse fb2 ansi xml"
+EXCLUDED_OUTPUT_FORMATS="pdf beamer asciidoc_legacy markdown_github markdown_mmd markdown_phpextra markdown_strict markua commonmark commonmark_x gfm html4 html5 asciidoctor docbook4 docbook5 epub2 epub3 dokuwiki xwiki zimwiki jira bbcode_fluxbb bbcode_hubzilla bbcode_phpbb bbcode_steam bbcode_xenforo native json csljson jats_archiving jats_articleauthoring jats_publishing context ms tei texinfo vimdoc chunkedhtml icml haddock muse fb2 ansi xml opendocument fodt"
 
 # Popular formats shown in the top section of the picker
 POPULAR_OUTPUT_FORMATS="html docx odt epub pptx rtf markdown latex plain"
@@ -224,6 +226,9 @@ get_output_flavor_options() {
         asciidoc)
             echo '[{"title": "AsciiDoc", "tag": "asciidoc"},{"title": "AsciiDoctor", "tag": "asciidoctor"}]'
             ;;
+        odt)
+            echo '[{"title": "ODT", "tag": "odt"},{"title": "Flat ODT (fodt)", "tag": "fodt"}]'
+            ;;
         docbook)
             echo '[{"title": "DocBook 5", "tag": "docbook5"},{"title": "DocBook 4", "tag": "docbook4"}]'
             ;;
@@ -241,15 +246,21 @@ get_output_flavor_options() {
 
 # Resolve the actual pandoc --to format from the main picker + optional flavor picker
 # Arguments: main_format flavor_value
-# If flavor is set and non-empty, use it; otherwise use the main format directly
+# If flavor is one of the main format's own flavors, use it; otherwise use the
+# main format directly. The flavor picker keeps its value when the main format
+# changes, so a flavor chosen for HTML is still there after switching to ODT and
+# must not reach pandoc.
 resolve_output_format() {
     local main_format="$1"
     local flavor="$2"
-    if [ -n "$flavor" ]; then
-        echo "$flavor"
-    else
-        echo "$main_format"
-    fi
+    local flavor_options="$(get_output_flavor_options "$main_format")"
+    case "$flavor_options" in
+        *"\"tag\": \"$flavor\""*)
+            echo "$flavor"
+            return 0
+            ;;
+    esac
+    echo "$main_format"
 }
 
 # Output formats that support --toc (table of contents)
@@ -258,7 +269,7 @@ output_format_supports_toc() {
     case "$format" in
         html|html4|html5)        return 0 ;; 
         docx)                    return 0 ;;
-        odt|opendocument)        return 0 ;;
+        odt|fodt)                return 0 ;;
         epub|epub2|epub3)        return 0 ;;
         pptx)                    return 0 ;;
         *)                       return 1 ;;
@@ -275,6 +286,7 @@ input_extension_has_headings() {
         html|htm)                return 0 ;;
         docx)                    return 0 ;;
         odt)                     return 0 ;;
+        fodt)                    return 0 ;;
         pptx)                    return 0 ;;
         epub)                    return 0 ;;
         tex|latex)               return 0 ;;
@@ -326,7 +338,6 @@ get_output_format_display_name() {
         markua)            echo "Markua (Leanpub)" ;;
         mediawiki)         echo "Wiki" ;;
         odt)               echo "OpenDocument (odt)" ;;
-        opendocument)      echo "OpenDocument (XML)" ;;
         opml)              echo "OPML (Outline)" ;;
         org)               echo "Emacs Org Mode" ;;
         plain)             echo "Plain Text (txt)" ;;
@@ -337,6 +348,7 @@ get_output_format_display_name() {
         s5)                echo "S5 (HTML Slides)" ;;
         slideous)          echo "Slideous (HTML Slides)" ;;
         slidy)             echo "Slidy (HTML Slides)" ;;
+        t2t)               echo "Txt2Tags" ;;
         textile)           echo "Textile" ;;
         typst)             echo "Typst" ;;
         xwiki)             echo "XWiki" ;;
@@ -351,7 +363,8 @@ output_format_to_extension() {
     case "$format" in
         html|html4|html5)        echo "html" ;;
         docx)                    echo "docx" ;;
-        odt|opendocument)        echo "odt" ;;
+        odt)                     echo "odt" ;;
+        fodt)                    echo "fodt" ;;
         epub|epub2|epub3)         echo "epub" ;;
         latex)                   echo "tex" ;;
         markdown|markdown_mmd|markdown_phpextra|markdown_strict|markua) echo "md" ;;
@@ -366,6 +379,7 @@ output_format_to_extension() {
         man)                     echo "1" ;;
         org)                     echo "org" ;;
         textile)                 echo "textile" ;;
+        t2t)                     echo "t2t" ;;
         typst)                   echo "typ" ;;
         biblatex|bibtex)         echo "bib" ;;
         opml)                    echo "opml" ;;

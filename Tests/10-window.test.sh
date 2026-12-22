@@ -50,6 +50,14 @@ check "pdf is not offered" "no" "$(contains "$formats" "pdf")"
 check "and the exclusion list did not simply empty the picker" "yes" \
     "$(contains "$formats" "epub")"
 
+# pandoc's opendocument writer gives only the content.xml part of an ODT package,
+# which no application opens; the whole document in one file is fodt, and that is
+# a flavor of OpenDocument, so neither has a row of its own.
+check "the bare opendocument part is not offered" "no" "$(contains "$formats" "opendocument")"
+check "fodt is not a row of its own"              "no" "$(contains "$formats" "fodt")"
+check "Txt2Tags is offered under its own name" "yes" \
+    "$(contains "$(ui_prop "$FORMAT_PICKER_ID" options)" '"title": "Txt2Tags", "tag": "t2t"')"
+
 check "the picker is left on plain text" "plain" "$(ui_value "$FORMAT_PICKER_ID")"
 # Plain text supports no table of contents, so the toggle must start hidden -
 # a picker fires no action for the value it starts on, and nothing else would

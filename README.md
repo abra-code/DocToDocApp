@@ -21,7 +21,7 @@ HTML, Microsoft Word (docx), OpenDocument (odt), EPUB, PowerPoint (pptx), RTF, M
 
 ## Supported Input Formats
 
-md, markdown, rst, tex, latex, html, htm, docx, odt, epub, txt, org, adoc, asciidoc, wiki, rtf, csv, tsv, json, xml, opml, ipynb, textile, t2t
+md, markdown, rst, tex, latex, html, htm, docx, odt, fodt, epub, txt, org, adoc, asciidoc, wiki, rtf, csv, tsv, json, xml, opml, ipynb, textile, t2t
 
 ## Requirements
 
