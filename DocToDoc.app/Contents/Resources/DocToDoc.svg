@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- DocToDoc.svg: DocToDoc.icon as a flat Linux icon on the rounded tile (icedit/templates/rounded-tile.svg). The layer asset is a 1024 x 1024 artboard placed at scale 1, as in Icon Composer, so it goes in "layers" untransformed -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- DocToDoc.svg: DocToDoc.icon as a flat Linux icon on the rounded tile (icedit/templates/rounded-tile.svg). The layer asset is a 1024 x 1024 artboard placed at scale 1, as in Icon Composer, so it goes in "layers" untransformed. This comment stays inside the svg element: gdk-pixbuf, which GNOME Shell and GNOME Files load icons with, recognizes an SVG only when the svg tag starts within the first 256 bytes -->
   <defs>
     <linearGradient id="face-fill" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#2e9dff"/>
