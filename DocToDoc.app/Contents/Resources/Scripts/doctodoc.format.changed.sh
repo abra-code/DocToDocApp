@@ -11,6 +11,10 @@ if [ -n "$output_format" ]; then
     if [ -n "$flavor_options" ]; then
         # Format has flavors - populate and show the flavor picker
         "$dialog_tool" "$window_uuid" ${FLAVOR_PICKER_ID} omc_set_property "options" "$flavor_options"
+        # Select a flavor of the new format: the picker would otherwise keep the
+        # previous format's value, which is not among these options.
+        flavor="$(initial_flavor "$output_format")"
+        "$dialog_tool" "$window_uuid" ${FLAVOR_PICKER_ID} "$flavor"
         "$dialog_tool" "$window_uuid" ${FLAVOR_PICKER_ID} omc_set_property "hidden" "false"
     else
         # No flavors - hide the flavor picker

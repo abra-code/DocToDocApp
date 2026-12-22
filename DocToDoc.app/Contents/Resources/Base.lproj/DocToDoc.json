@@ -228,6 +228,7 @@
                     "id": 17,
                     "properties": {
                       "pickerStyle": "menu",
+                      "actionID": "doctodoc.flavor.changed",
                       "options": [],
                       "hidden": true
                     }

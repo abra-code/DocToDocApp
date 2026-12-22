@@ -56,6 +56,60 @@ check "a format with no flavors hides the picker" "true" \
     "$(ui_prop "$FLAVOR_PICKER_ID" hidden)"
 
 # --------------------------------------------------------------------------
+section "a format change selects one of the new format's flavors"
+# --------------------------------------------------------------------------
+# The flavor picker keeps its value when its options change. Left alone, the
+# HTML 4 picked under HTML is still its value under OpenDocument, which offers no
+# such option, and the menu shows no selection at all.
+reset_window
+omc_run doctodoc.init
+
+omc_fire doctodoc.format.changed "$FORMAT_PICKER_ID" html
+check "html starts on its current version" "html5" "$(ui_value "$FLAVOR_PICKER_ID")"
+omc_fire doctodoc.format.changed "$FORMAT_PICKER_ID" odt
+check "odt starts on ODT, not on html's value" "odt" "$(ui_value "$FLAVOR_PICKER_ID")"
+omc_fire doctodoc.format.changed "$FORMAT_PICKER_ID" docbook
+check "docbook starts on DocBook 5" "docbook5" "$(ui_value "$FLAVOR_PICKER_ID")"
+omc_fire doctodoc.format.changed "$FORMAT_PICKER_ID" markdown
+check "markdown starts on pandoc's own" "markdown" "$(ui_value "$FLAVOR_PICKER_ID")"
+
+# --------------------------------------------------------------------------
+section "a flavor the user picks is the one that format comes back to"
+# --------------------------------------------------------------------------
+reset_window
+omc_run doctodoc.init
+
+omc_control "$FORMAT_PICKER_ID" docbook
+omc_fire doctodoc.flavor.changed "$FLAVOR_PICKER_ID" docbook4
+check_status "the handler succeeded" 0
+omc_fire doctodoc.format.changed "$FORMAT_PICKER_ID" html
+check "html still starts on its own default" "html5" "$(ui_value "$FLAVOR_PICKER_ID")"
+omc_fire doctodoc.format.changed "$FORMAT_PICKER_ID" docbook
+check "back on docbook, DocBook 4 is selected again" "docbook4" "$(ui_value "$FLAVOR_PICKER_ID")"
+
+# A new window reads the same setting: it is kept by the defaults tool, not in
+# the window.
+reset_window
+omc_run doctodoc.init
+omc_fire doctodoc.format.changed "$FORMAT_PICKER_ID" docbook
+check "and so does a new window" "docbook4" "$(ui_value "$FLAVOR_PICKER_ID")"
+
+# A value that is not one of the format's flavors (the picker's leftover from
+# another format) is not saved.
+omc_control "$FORMAT_PICKER_ID" html
+omc_fire doctodoc.flavor.changed "$FLAVOR_PICKER_ID" docbook4
+check_status "the handler succeeded" 0
+# Read the setting itself: initial_flavor drops a foreign value on its own, so
+# asking it would pass whether or not the handler saved one.
+read_flavor_setting() { # <main format> -> the saved value, or nothing
+    "$defaults_tool" read "$DEFAULTS_DOMAIN" "$(flavor_setting_key "$1")" 2>/dev/null
+}
+check "a foreign flavor was not saved for html" "" \
+    "$(doctodoc_call read_flavor_setting html)"
+check "the docbook setting is still there" "docbook4" \
+    "$(doctodoc_call read_flavor_setting docbook)"
+
+# --------------------------------------------------------------------------
 section "the contents toggle appears only for formats that can carry one"
 # --------------------------------------------------------------------------
 reset_window

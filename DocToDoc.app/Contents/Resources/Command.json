@@ -115,6 +115,11 @@
     },
     {
       "NAME": "DocToDoc",
+      "COMMAND_ID": "doctodoc.flavor.changed",
+      "EXECUTION_MODE": "exe_script_file"
+    },
+    {
+      "NAME": "DocToDoc",
       "COMMAND_ID": "doctodoc.toc.changed",
       "EXECUTION_MODE": "exe_script_file"
     },

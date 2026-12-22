@@ -253,14 +253,51 @@ get_output_flavor_options() {
 resolve_output_format() {
     local main_format="$1"
     local flavor="$2"
+    if flavor_belongs_to_format "$main_format" "$flavor"; then
+        echo "$flavor"
+    else
+        echo "$main_format"
+    fi
+}
+
+# Return 0 if flavor is one of main_format's own flavors, else 1.
+flavor_belongs_to_format() {
+    local main_format="$1"
+    local flavor="$2"
+    [ -z "$flavor" ] && return 1
     local flavor_options="$(get_output_flavor_options "$main_format")"
     case "$flavor_options" in
-        *"\"tag\": \"$flavor\""*)
-            echo "$flavor"
-            return 0
-            ;;
+        *"\"tag\": \"$flavor\""*) return 0 ;;
     esac
-    echo "$main_format"
+    return 1
+}
+
+# The applet's own settings, kept by the engine's defaults tool: the user's
+# preferences on macOS, a JSON file under ~/.config on Linux.
+DEFAULTS_DOMAIN="com.abracode.doctodoc"
+defaults_tool="$OMC_OMC_SUPPORT_PATH/defaults"
+
+# The settings key for the flavor last chosen for a main format.
+flavor_setting_key() {
+    printf 'OutputFlavor_%s\n' "$1"
+}
+
+# The flavor to select when main_format is picked: the one the user last chose
+# for it, while it is still offered, else the first in the list. Every list puts
+# the current version of its format first (HTML 5, EPUB 3, DocBook 5).
+# Without this the picker keeps the previous format's value, which is not one of
+# the new options, and the menu shows no selection.
+initial_flavor() {
+    local main_format="$1"
+    local saved="$("$defaults_tool" read "$DEFAULTS_DOMAIN" "$(flavor_setting_key "$main_format")" 2>/dev/null)"
+    if flavor_belongs_to_format "$main_format" "$saved"; then
+        printf '%s\n' "$saved"
+        return 0
+    fi
+    get_output_flavor_options "$main_format" \
+        | /usr/bin/grep -o '"tag": "[^"]*"' \
+        | /usr/bin/head -n 1 \
+        | /usr/bin/sed 's/^"tag": "\(.*\)"$/\1/'
 }
 
 # Output formats that support --toc (table of contents)
