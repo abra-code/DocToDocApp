@@ -9,11 +9,14 @@
 #           packages), and runs its make-applet-linux-release.sh on DocToDoc.app: a build (which
 #           compiles nothing: it copies AppletBuilder's engine into DocToDoc), DocToDoc's tests
 #           (Tests/), and the archive, whose install.sh downloads the packages from the same Command
-#           Workshop release. Runs as a user, not root, as the tests would on a user's machine.
+#           Workshop release. Runs as a user, not root, as the tests would on a user's machine. With
+#           Command Workshop 6.0.1, the engine's command-services.py is first replaced with the fixed
+#           one in Distribution/command-workshop-6.0.1-fixes (see that step).
 #   check   each architecture's archive, installed with its own install.sh on fresh Debian 13, Ubuntu
 #           26.04 and Fedora 45: the packages are downloaded and checked, DocToDoc is copied in place
 #           and registered, its install-applet.sh --check finds every library and the registration,
-#           its plister (a program of the archive's) reads its Info.plist, and its pandoc runs.
+#           its plister (a program of the archive's) reads its Info.plist, its pandoc runs, and the
+#           file managers' services list takes the document types DocToDoc declares itself.
 #   attach  with "attach": uploads the archives and their .sha256 files to the GitHub release of the
 #           tag, which must exist; files of the same name are replaced.
 #
@@ -213,6 +216,30 @@ jobs:
           /bin/cp -a DocToDocApp/DocToDoc.app DocToDocApp/Tests /home/builder/DocToDocApp/ || exit 1
           /bin/chown -R builder: /home/builder/Applications /home/builder/DocToDocApp || exit 1
 
+      # Command Workshop 6.0.1's command-services.py takes a service's file types only from a fixed
+      # table, so on Linux "Convert with DocToDoc" would show only for Markdown, HTML and RTF. The fix
+      # (OMC commit 6b48953: MIME types from the applet's own UTImportedTypeDeclarations) comes after
+      # 6.0.1; until DocToDoc is built with a release that has it, the build takes that script from
+      # this repository. The build copies AppletBuilder's Command.framework into DocToDoc, so the
+      # script goes into AppletBuilder's. With another COMMAND_WORKSHOP_VERSION this step fails, so it
+      # is removed (with Distribution/command-workshop-6.0.1-fixes) rather than left to replace a newer
+      # script.
+      - name: Patch the engine's command-services.py (Command Workshop 6.0.1 only)
+        run: |
+          if [ "$COMMAND_WORKSHOP_VERSION" != "6.0.1" ]; then
+            echo "::error::Command Workshop $COMMAND_WORKSHOP_VERSION: remove this step and Distribution/command-workshop-6.0.1-fixes if the release has OMC commit 6b48953"
+            exit 1
+          fi
+          support=/home/builder/Applications/AppletBuilder.app/Contents/Frameworks/Command.framework/Support
+          if [ ! -f "$support/command-services.py" ]; then
+            echo "::error::no command-services.py in $support"
+            exit 1
+          fi
+          /bin/cp DocToDocApp/Distribution/command-workshop-6.0.1-fixes/command-services.py "$support/command-services.py" || exit 1
+          /bin/chmod 755 "$support/command-services.py" || exit 1
+          /bin/chown builder: "$support/command-services.py" || exit 1
+          echo "Replaced $support/command-services.py"
+
       - name: Build, test and make the archive
         run: |
           /usr/sbin/runuser -u builder -- /bin/bash --noprofile --norc -c \
@@ -294,6 +321,21 @@ jobs:
             echo "::error::DocToDoc's pandoc reports '$pandoc_version', expected 'pandoc $PANDOC_VERSION'"
             exit 1
           fi
+          # The file managers' services list has the types only DocToDoc's own declarations give (an
+          # ODT and a reStructuredText document): the engine's command-services.py reads them
+          services="$HOME/.local/share/command/services/com.abracode.doctodoc.services"
+          if [ ! -f "$services" ]; then
+            echo "::error::no services list at $services"
+            exit 1
+          fi
+          for mime_type in application/vnd.oasis.opendocument.text text/x-rst; do
+            listed="$(/usr/bin/grep -c "^MimeTypes=.*[=;]$mime_type;" "$services")"
+            if [ "$listed" != "1" ]; then
+              echo "::error::the services list does not take $mime_type:"
+              /usr/bin/cat "$services"
+              exit 1
+            fi
+          done
           echo "DocToDoc $read_version installed and checked, with $pandoc_version"
 
   attach:
