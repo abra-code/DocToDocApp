@@ -12,6 +12,7 @@ UI rendered by **ActionUI** - [github.com/abra-code/ActionUI](https://github.com
 
 - **Batch conversion** of multiple documents in one go
 - **Drag & drop** files or folders onto the app to populate the file list
+- **Convert with DocToDoc** in the Finder's Services menu, and in the Services submenu of GNOME Files, Dolphin and Thunar on Linux: opens a window with the selected documents in the list
 - **Recursive folder scanning** for supported document types
 - **30+ output formats**
 
