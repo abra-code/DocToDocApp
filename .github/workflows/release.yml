@@ -23,6 +23,10 @@
 # The ref is a tag such as v1.1, which must be "v" and DocToDoc.app's CFBundleVersion, or a branch for
 # a trial (which cannot be attached). The macOS build is made, signed and notarized on a Mac, and
 # uploaded by hand.
+# Attaching is also refused while COMMAND_WORKSHOP_VERSION is older than the version DocToDoc.app asks for
+# (REQUIRED_OMC_VERSION in its Command.json).
+#
+# The steps' scripts are in .github/scripts. Those that say so are the same in every applet's repository.
 
 name: Release
 
@@ -70,7 +74,7 @@ jobs:
     timeout-minutes: 5
     defaults:
       run:
-        # Without -e: every command's status is checked where it runs (|| exit 1).
+        # Without -e: every script checks each command's status where it runs (|| exit 1).
         shell: bash --noprofile --norc {0}
     outputs:
       version: ${{ steps.read.outputs.version }}
@@ -82,6 +86,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+          path: DocToDocApp
+          persist-credentials: false
+
+      # The scripts of the steps, .github/scripts, at the commit this workflow file comes from and not the ref's:
+      # the two always match, and a tag older than the scripts can be built
+      - name: Check out the workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: workflow
           persist-credentials: false
 
       - name: Read the version and the commit
@@ -89,28 +103,7 @@ jobs:
         env:
           REF: ${{ inputs.ref }}
           ATTACH: ${{ inputs.attach }}
-        run: |
-          # The <string> on the line after <key>CFBundleVersion</key> (the plist is XML)
-          version="$(/usr/bin/sed -n '/<key>CFBundleVersion<\/key>/{n;s/.*<string>\([0-9][0-9.]*\)<\/string>.*/\1/p;}' DocToDoc.app/Contents/Info.plist | /usr/bin/head -n 1)"
-          commit="$(/usr/bin/git rev-parse HEAD)"
-          if [ -z "$version" ] || [ -z "$commit" ]; then
-            echo "::error::cannot read the version ('$version') from DocToDoc.app/Contents/Info.plist or the commit ('$commit')"
-            exit 1
-          fi
-          /usr/bin/git show-ref --verify --quiet "refs/tags/$REF"
-          tagged=$?
-          if [ "$tagged" -eq 0 ] && [ "$REF" != "v$version" ]; then
-            echo "::error::the tag $REF does not match the version $version in DocToDoc.app/Contents/Info.plist (expected v$version)"
-            exit 1
-          fi
-          if [ "$tagged" -ne 0 ] && [ "$ATTACH" != none ]; then
-            echo "::error::$REF is not a tag: only a tag's archives can be attached to a release"
-            exit 1
-          fi
-          {
-            echo "version=$version"
-            echo "commit=$commit"
-          } >> "$GITHUB_OUTPUT"
+        run: /bin/bash workflow/.github/scripts/read-version.sh DocToDocApp/DocToDoc.app
 
   build:
     name: Build and test (${{ matrix.arch }})
@@ -120,10 +113,8 @@ jobs:
       matrix:
         include:
           - arch: x86_64
-            pandoc_arch: amd64
             runner: ubuntu-24.04
           - arch: aarch64
-            pandoc_arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     container: fedora:45
@@ -132,17 +123,18 @@ jobs:
       run:
         shell: bash --noprofile --norc {0}
     steps:
+      - name: Check out the workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: workflow
+          persist-credentials: false
+
       # tar and gzip for the archives, findutils for GNU find (DocToDoc's folder scan and the scripts),
       # diffutils and gawk for the tests, file for the info pane's "Type:" line (a desktop system has
-      # it), shadow-utils and util-linux for the user the build and tests run as. curl only when the
-      # image has none: its curl-minimal would conflict with the curl package
+      # it), shadow-utils and util-linux for the user the build and tests run as
       - name: Install the tools
-        run: |
-          tools=(tar gzip findutils diffutils gawk file shadow-utils util-linux)
-          if [ ! -x /usr/bin/curl ]; then
-            tools+=(curl)
-          fi
-          dnf -y -q install "${tools[@]}" || exit 1
+        run: /bin/bash workflow/.github/scripts/install-packages.sh tar gzip findutils diffutils gawk file shadow-utils util-linux curl
 
       - name: Check out DocToDoc
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -151,102 +143,22 @@ jobs:
           path: DocToDocApp
           persist-credentials: false
 
-      # pandoc's Linux build is one static program; only bin/pandoc goes into the bundle (pandoc-lua
-      # and pandoc-server are links to it, and DocToDoc runs neither)
       - name: Get pandoc
         env:
           ARCH: ${{ matrix.arch }}
-          PANDOC_ARCH: ${{ matrix.pandoc_arch }}
-        run: |
-          case "$ARCH" in
-            x86_64) expected="$PANDOC_SHA256_X86_64" ;;
-            aarch64) expected="$PANDOC_SHA256_AARCH64" ;;
-            *) echo "::error::unknown architecture $ARCH"; exit 1 ;;
-          esac
-          name="pandoc-$PANDOC_VERSION-linux-$PANDOC_ARCH"
-          url="https://github.com/jgm/pandoc/releases/download/$PANDOC_VERSION/$name.tar.gz"
-          /usr/bin/curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error --output "$RUNNER_TEMP/$name.tar.gz" "$url" || exit 1
-          sum="$(/usr/bin/sha256sum "$RUNNER_TEMP/$name.tar.gz" | /usr/bin/cut -d ' ' -f 1)"
-          if [ "$sum" != "$expected" ]; then
-            echo "::error::$name.tar.gz has SHA-256 $sum, not the pinned $expected"
-            exit 1
-          fi
-          /bin/mkdir -p "$RUNNER_TEMP/pandoc" || exit 1
-          /usr/bin/tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP/pandoc" || exit 1
-          helpers="DocToDocApp/DocToDoc.app/Contents/Helpers"
-          /bin/mkdir -p "$helpers" || exit 1
-          /bin/cp "$RUNNER_TEMP/pandoc/pandoc-$PANDOC_VERSION/bin/pandoc" "$helpers/pandoc" || exit 1
-          /bin/chmod 755 "$helpers/pandoc" || exit 1
-          read_version="$("$helpers/pandoc" --version | /usr/bin/head -n 1)"
-          if [ "$read_version" != "pandoc $PANDOC_VERSION" ]; then
-            echo "::error::the bundled pandoc reports '$read_version', expected 'pandoc $PANDOC_VERSION'"
-            exit 1
-          fi
-          echo "$read_version in $helpers"
+        run: /bin/bash workflow/.github/scripts/get-pandoc.sh DocToDocApp/DocToDoc.app
 
-      - name: Get AppletBuilder
+      - name: Install AppletBuilder
         env:
           ARCH: ${{ matrix.arch }}
-        run: |
-          case "$ARCH" in
-            x86_64) expected="$APPLETBUILDER_SHA256_X86_64" ;;
-            aarch64) expected="$APPLETBUILDER_SHA256_AARCH64" ;;
-            *) echo "::error::unknown architecture $ARCH"; exit 1 ;;
-          esac
-          name="AppletBuilder-$COMMAND_WORKSHOP_VERSION-linux-$ARCH"
-          url="https://github.com/abra-code/OMC/releases/download/v$COMMAND_WORKSHOP_VERSION/$name.tar.gz"
-          /usr/bin/curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error --output "$RUNNER_TEMP/$name.tar.gz" "$url" || exit 1
-          sum="$(/usr/bin/sha256sum "$RUNNER_TEMP/$name.tar.gz" | /usr/bin/cut -d ' ' -f 1)"
-          if [ "$sum" != "$expected" ]; then
-            echo "::error::$name.tar.gz has SHA-256 $sum, not the pinned $expected"
-            exit 1
-          fi
-          /usr/bin/tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP" || exit 1
-          echo "APPLETBUILDER_ARCHIVE_FOLDER=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
+        run: /bin/bash workflow/.github/scripts/install-appletbuilder.sh DocToDocApp DocToDoc.app Tests
 
-      # As root (the container's user): install.sh installs the packages, then AppletBuilder for the
-      # user the build runs as
-      - name: Install AppletBuilder
-        run: |
-          /usr/sbin/useradd --create-home builder || exit 1
-          "$APPLETBUILDER_ARCHIVE_FOLDER/install.sh" --yes --no-register --to /home/builder/Applications || exit 1
-          # DocToDoc's bundle and tests where the user can write beside them (the release script writes
-          # nothing into them, but the tests' default scratch folder is the system's)
-          /bin/mkdir -p /home/builder/DocToDocApp || exit 1
-          /bin/cp -a DocToDocApp/DocToDoc.app DocToDocApp/Tests /home/builder/DocToDocApp/ || exit 1
-          /bin/chown -R builder: /home/builder/Applications /home/builder/DocToDocApp || exit 1
-
-      # Command Workshop 6.0.1's command-services.py takes a service's file types only from a fixed
-      # table, so on Linux "Convert with DocToDoc" would show only for Markdown, HTML and RTF. The fix
-      # (OMC commit 6b48953: MIME types from the applet's own UTImportedTypeDeclarations) comes after
-      # 6.0.1; until DocToDoc is built with a release that has it, the build takes that script from
-      # this repository. The build copies AppletBuilder's Command.framework into DocToDoc, so the
-      # script goes into AppletBuilder's. With another COMMAND_WORKSHOP_VERSION this step fails, so it
-      # is removed (with Distribution/command-workshop-6.0.1-fixes) rather than left to replace a newer
-      # script.
+      # Fails with another COMMAND_WORKSHOP_VERSION, so that it is removed then: see the script
       - name: Patch the engine's command-services.py (Command Workshop 6.0.1 only)
-        run: |
-          if [ "$COMMAND_WORKSHOP_VERSION" != "6.0.1" ]; then
-            echo "::error::Command Workshop $COMMAND_WORKSHOP_VERSION: remove this step and Distribution/command-workshop-6.0.1-fixes if the release has OMC commit 6b48953"
-            exit 1
-          fi
-          support=/home/builder/Applications/AppletBuilder.app/Contents/Frameworks/Command.framework/Support
-          if [ ! -f "$support/command-services.py" ]; then
-            echo "::error::no command-services.py in $support"
-            exit 1
-          fi
-          /bin/cp DocToDocApp/Distribution/command-workshop-6.0.1-fixes/command-services.py "$support/command-services.py" || exit 1
-          /bin/chmod 755 "$support/command-services.py" || exit 1
-          /bin/chown builder: "$support/command-services.py" || exit 1
-          echo "Replaced $support/command-services.py"
+        run: /bin/bash workflow/.github/scripts/patch-command-services.sh DocToDocApp
 
       - name: Build, test and make the archive
-        run: |
-          /usr/sbin/runuser -u builder -- /bin/bash --noprofile --norc -c \
-            'cd "$HOME" && "$HOME/Applications/AppletBuilder.app/Contents/Resources/Linux/make-applet-linux-release.sh" DocToDocApp/DocToDoc.app dist' || exit 1
-          /bin/mkdir -p "$RUNNER_TEMP/dist" || exit 1
-          /bin/cp /home/builder/dist/DocToDoc-*.tar.gz /home/builder/dist/DocToDoc-*.tar.gz.sha256 "$RUNNER_TEMP/dist/" || exit 1
-          /bin/ls -l "$RUNNER_TEMP/dist"
+        run: /bin/bash workflow/.github/scripts/build-applet.sh DocToDocApp/DocToDoc.app
 
       - name: Keep the archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -275,20 +187,16 @@ jobs:
       run:
         shell: bash --noprofile --norc {0}
     steps:
-      # Only what the check itself needs: install.sh installs the rest, as on a user's machine.
+      - name: Check out the workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: workflow
+          persist-credentials: false
+
+      # Only what the check itself needs: install.sh installs the rest, as on a user's machine
       - name: Install the check's tools
-        run: |
-          if [ -x /usr/bin/apt-get ]; then
-            apt-get -q -y -o Dpkg::Use-Pty=0 update || exit 1
-            DEBIAN_FRONTEND=noninteractive apt-get -q -y -o Dpkg::Use-Pty=0 install --no-install-recommends ca-certificates tar gzip curl || exit 1
-          else
-            # curl only when the image has none: its curl-minimal would conflict with the curl package
-            tools=(tar gzip)
-            if [ ! -x /usr/bin/curl ]; then
-              tools+=(curl)
-            fi
-            dnf -y -q install "${tools[@]}" || exit 1
-          fi
+        run: /bin/bash workflow/.github/scripts/install-packages.sh apt:ca-certificates tar gzip curl
 
       - name: Get the archive
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -300,43 +208,10 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           ARCH: ${{ matrix.arch }}
-        run: |
-          cd "$RUNNER_TEMP/dist" || exit 1
-          /usr/bin/sha256sum -c "DocToDoc-$VERSION-linux-$ARCH.tar.gz.sha256" || exit 1
-          /usr/bin/tar -xzf "DocToDoc-$VERSION-linux-$ARCH.tar.gz" || exit 1
-          # As root: the packages are installed without asking; DocToDoc goes to root's ~/Applications
-          # and is registered (app list) as for a user, which --check counts
-          "./DocToDoc-$VERSION-linux-$ARCH/install.sh" --yes || exit 1
-          app="$HOME/Applications/DocToDoc.app"
-          "$app/Contents/Linux/install-applet.sh" --check || exit 1
-          # A program of the archive's own runs: the engine's plister reads DocToDoc's version
-          read_version="$("$app/Contents/Frameworks/Command.framework/Support/plister" get value "$app/Contents/Info.plist" /CFBundleVersion)"
-          if [ "$read_version" != "$VERSION" ]; then
-            echo "::error::DocToDoc's plister read version '$read_version', expected $VERSION"
-            exit 1
-          fi
-          # And the bundled pandoc, which every conversion runs, runs on this system
-          pandoc_version="$("$app/Contents/Helpers/pandoc" --version | /usr/bin/head -n 1)"
-          if [ "$pandoc_version" != "pandoc $PANDOC_VERSION" ]; then
-            echo "::error::DocToDoc's pandoc reports '$pandoc_version', expected 'pandoc $PANDOC_VERSION'"
-            exit 1
-          fi
-          # The file managers' services list has the types only DocToDoc's own declarations give (an
-          # ODT and a reStructuredText document): the engine's command-services.py reads them
-          services="$HOME/.local/share/command/services/com.abracode.doctodoc.services"
-          if [ ! -f "$services" ]; then
-            echo "::error::no services list at $services"
-            exit 1
-          fi
-          for mime_type in application/vnd.oasis.opendocument.text text/x-rst; do
-            listed="$(/usr/bin/grep -c "^MimeTypes=.*[=;]$mime_type;" "$services")"
-            if [ "$listed" != "1" ]; then
-              echo "::error::the services list does not take $mime_type:"
-              /usr/bin/cat "$services"
-              exit 1
-            fi
-          done
-          echo "DocToDoc $read_version installed and checked, with $pandoc_version"
+        run: /bin/bash workflow/.github/scripts/install-applet.sh DocToDoc
+
+      - name: Check DocToDoc itself
+        run: /bin/bash workflow/.github/scripts/check-doctodoc.sh
 
   attach:
     name: Attach to the release
@@ -350,6 +225,13 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check out the workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: workflow
+          persist-credentials: false
+
       - name: Get the archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -361,7 +243,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.ref }}
-        run: |
-          cd "$RUNNER_TEMP/release" || exit 1
-          /usr/bin/sha256sum -c ./*.sha256 || exit 1
-          /usr/bin/gh release upload "$TAG" ./* --clobber -R "$GITHUB_REPOSITORY"
+        run: /bin/bash workflow/.github/scripts/attach-release.sh "$TAG"
