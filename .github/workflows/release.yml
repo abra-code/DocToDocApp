@@ -9,9 +9,7 @@
 #           packages), and runs its make-applet-linux-release.sh on DocToDoc.app: a build (which
 #           compiles nothing: it copies AppletBuilder's engine into DocToDoc), DocToDoc's tests
 #           (Tests/), and the archive, whose install.sh downloads the packages from the same Command
-#           Workshop release. Runs as a user, not root, as the tests would on a user's machine. With
-#           Command Workshop 6.0.1, the engine's command-services.py is first replaced with the fixed
-#           one in Distribution/command-workshop-6.0.1-fixes (see that step).
+#           Workshop release. Runs as a user, not root, as the tests would on a user's machine.
 #   check   each architecture's archive, installed with its own install.sh on fresh Debian 13, Ubuntu
 #           26.04 and Fedora 45: the packages are downloaded and checked, DocToDoc is copied in place
 #           and registered, its install-applet.sh --check finds every library and the registration,
@@ -57,9 +55,9 @@ env:
   # The Command Workshop release DocToDoc is built with, and the SHA-256 of its Linux AppletBuilder
   # archives (AppletBuilder-<version>-linux-<arch>.tar.gz.sha256 on the release), pinned here: a file
   # replaced on the release is refused.
-  COMMAND_WORKSHOP_VERSION: '6.0.1'
-  APPLETBUILDER_SHA256_X86_64: 'a300521f38f089b6ce2efeeffc351bd691162fce7820ba5541e2af2f7d1669fc'
-  APPLETBUILDER_SHA256_AARCH64: 'c5fbc8019a7110ba5e258a88d98f56d25d90658b08e3fb148cea1c21fb57eeb0'
+  COMMAND_WORKSHOP_VERSION: '6.1.0'
+  APPLETBUILDER_SHA256_X86_64: 'c0b20799729408f885647010dc24dd021bd9575b896ef7041b110f5559511a54'
+  APPLETBUILDER_SHA256_AARCH64: '7b834047ebf17f99f53d24f0a6adc61797f61601ba73a33435d88b58d273c2a5'
   # The pandoc DocToDoc bundles, and the SHA-256 of its Linux archives (pandoc-<version>-linux-<amd64 or
   # arm64>.tar.gz, as the release's asset digests give them), pinned the same way. Keep the version the
   # one the macOS build bundles (Distribution/update_pandoc.sh).
@@ -152,10 +150,6 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: /bin/bash workflow/.github/scripts/install-appletbuilder.sh DocToDocApp DocToDoc.app Tests
-
-      # Fails with another COMMAND_WORKSHOP_VERSION, so that it is removed then: see the script
-      - name: Patch the engine's command-services.py (Command Workshop 6.0.1 only)
-        run: /bin/bash workflow/.github/scripts/patch-command-services.sh DocToDocApp
 
       - name: Build, test and make the archive
         run: /bin/bash workflow/.github/scripts/build-applet.sh DocToDocApp/DocToDoc.app
